@@ -48,7 +48,7 @@ jobs:
 
       - name: Keep eval results
         if: always()                  # also when the gate fails: that's when you need them
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eval-results
           path: var/evals/*.json
