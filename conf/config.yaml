@@ -1,0 +1,178 @@
+# Main config. Override anything from the CLI, e.g.
+#   uv run data-agent server.port=9000 checks.outliers.method=mad
+#   uv run data-agent-eval eval.seeds=5 eval.use_llm=true llm=groq
+#   uv run data-agent-eval -m llm=ollama,groq,gemini eval.use_llm=true eval.seeds=1
+defaults:
+  - llm: openai                  # provider preset from conf/llm/: openai | groq | gemini | hf | openrouter | ollama
+  - override hydra/job_logging: stdout
+  - _self_
+
+server:
+  host: 0.0.0.0
+  port: 8000
+  data_dir: var/sessions
+  max_upload_mb: 50
+  max_rows: 1_000_000
+  max_concurrent_pipelines: 4   # pipelines beyond this wait in a queue
+  session_ttl_minutes: 120       # sessions (and their files) are deleted after this
+
+schemas_dir: conf/schemas
+
+llm:
+  # Provider, model, URL and key come from the preset (defaults list above).
+  # Switch: `llm=groq`. Tweak: `llm.model=...`. Compare: `-m llm=groq,gemini`.
+  # The agent runs only when enabled AND the preset has an API key
+  # (local presets set a dummy one);
+  # otherwise verdicts come from the rules alone.
+  enabled: true
+  temperature: 0
+  max_turns: 12
+
+# System prompts: one markdown file per agent. Swap one to compare versions:
+#   uv run data-agent-eval eval.use_llm=true prompts.verifier=conf/prompts/verifier_v2.md
+prompts:
+  verifier: conf/prompts/verifier.md
+
+verifier:
+  # A rule-level FAIL can never be overridden by the agent.
+  # Allow the agent to downgrade a WARN to PASS when it judges findings benign?
+  allow_downgrade_warn: true
+
+# Charts picked automatically (charts.py). Quality charts are always made;
+# analysis charts only when the data passes verification.
+charts:
+  max_analysis: 8
+  max_outlier_charts: 3
+  histogram_bins: 20
+  top_categories: 10
+
+# PowerPoint report (report.py), built by code from the checks and charts.
+report:
+  enabled: true
+  template: null      # path to a .pptx (with no slides) whose theme and layouts to use
+
+# Checks run in this order. To add a check: write a function decorated with
+# @register("name") in checks.py, then add a block here.
+checks:
+  schema:
+    enabled: true
+    max_violation_rate: 0.05   # row-level violations above this rate -> fail, else warn
+  missing:
+    enabled: true
+    warn_above: 0.05           # fraction of nulls in any column
+    fail_above: 0.5
+  duplicates:
+    enabled: true
+    warn_above: 0.0            # fraction of extra duplicate rows
+    fail_above: 0.2
+  outliers:
+    enabled: true
+    method: iqr                # iqr | zscore | mad
+    iqr_k: 3.0
+    z: 3.5
+    warn_above: 0.0            # fraction of flagged rows in any column
+    fail_above: 0.1
+
+# ----------------------------------------------------------------------
+# Synthetic evaluation (uv run data-agent-eval)
+# ----------------------------------------------------------------------
+eval:
+  # Synthetic evaluation scenarios. Each scenario generates clean data from a
+  # schema, injects known defects, runs the real pipeline, and scores it against
+  # the ground truth.
+  #
+  # Defect types -> the check that should catch them:
+  #   outliers      -> outliers     (value = Q3 + magnitude * IQR, so magnitude
+  #                                  below checks.outliers.iqr_k should be missed)
+  #   missing       -> missing      (+ schema/nullable if the column is non-nullable)
+  #   type_errors   -> schema/dtype (junk strings in a typed column)
+  #   out_of_range  -> schema/range
+  #   bad_category  -> schema/allowed (typos)
+  #   duplicates    -> duplicates   (+ schema/unique on unique columns)
+  #   drop_column   -> schema/missing_column
+  seeds: 3
+  rows: 1000
+  use_llm: false      # set true to also score the verifier agent (costs API calls)
+  output_dir: var/evals
+  fail_under: null    # e.g. 0.9: exit non-zero if any F1 or verdict accuracy is below (CI gate)
+
+  scenarios:
+    - name: clean
+      schema: sales
+      expected_verdict: pass
+      defects: []
+
+    - name: clear_outliers
+      schema: sales
+      expected_verdict: warn
+      defects:
+        - {type: outliers, column: quantity, rate: 0.01, magnitude: 8}
+
+    - name: subtle_outliers          # below the detection threshold on purpose
+      schema: sales
+      expected_verdict: pass
+      defects:
+        - {type: outliers, column: quantity, rate: 0.01, magnitude: 1.5, expect_detected: false}
+
+    - name: skewed_column_outliers   # lognormal column: tests false positives
+      schema: sales
+      expected_verdict: warn
+      defects:
+        - {type: outliers, column: unit_price, rate: 0.01, magnitude: 8}
+
+    - name: light_missing
+      schema: sales
+      expected_verdict: warn
+      defects:
+        - {type: missing, column: unit_price, rate: 0.08}
+
+    - name: heavy_missing
+      schema: sales
+      expected_verdict: fail
+      defects:
+        - {type: missing, column: product, rate: 0.6}
+
+    - name: type_errors
+      schema: sales
+      expected_verdict: warn
+      defects:
+        - {type: type_errors, column: quantity, rate: 0.02}
+
+    - name: range_and_category
+      schema: sales
+      expected_verdict: warn
+      defects:
+        - {type: out_of_range, column: discount, rate: 0.02}
+        - {type: bad_category, column: region, rate: 0.02}
+
+    - name: duplicates
+      schema: sales
+      expected_verdict: fail       # duplicated order_id breaks the unique key
+      defects:
+        - {type: duplicates, rate: 0.02}
+
+    - name: missing_column
+      schema: sales
+      expected_verdict: fail
+      defects:
+        - {type: drop_column, column: discount}
+
+    - name: everything
+      schema: sales
+      expected_verdict: fail
+      defects:
+        - {type: outliers, column: quantity, rate: 0.01, magnitude: 8}
+        - {type: missing, column: unit_price, rate: 0.03}
+        - {type: type_errors, column: discount, rate: 0.01}
+        - {type: bad_category, column: region, rate: 0.01}
+        - {type: duplicates, rate: 0.01}
+
+hydra:
+  run:
+    dir: .
+  sweep:                         # multirun (-m): keep Hydra's folders out of the project root
+    dir: var/multirun
+    subdir: ${hydra.job.num}
+  output_subdir: null
+  job:
+    chdir: false

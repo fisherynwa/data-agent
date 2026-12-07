@@ -1,0 +1,22 @@
+# Dependabot opens pull requests for updates; CI then tests each one.
+version: 2
+updates:
+  - package-ecosystem: "uv"            # pyproject.toml + uv.lock
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7                  # skip releases younger than a week
+    groups:
+      minor-and-patch:                 # routine updates in one PR; majors stay separate
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "github-actions" # actions/checkout@v6 -> v7, etc.
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "docker"        # the base image in the Dockerfile
+    directory: "/"
+    schedule:
+      interval: "weekly"

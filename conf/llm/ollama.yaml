@@ -1,0 +1,9 @@
+# Local models with Ollama: free, unlimited, data stays on your machine.
+# Pick a model that supports tool calls: ollama pull qwen2.5:7b
+# Any other local OpenAI-compatible server (vLLM, LM Studio, llama.cpp) works
+# with this preset too: llm=ollama llm.base_url=... llm.model=...
+# From inside Docker use: llm.base_url=http://host.docker.internal:11434/v1
+name: ollama
+model: qwen2.5:7b
+base_url: http://localhost:11434/v1
+api_key: ollama        # ignored by Ollama, but marks the agent as configured

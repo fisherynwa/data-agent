@@ -1,0 +1,5 @@
+# OpenAI, or any OpenAI-compatible server via OPENAI_BASE_URL.
+name: openai
+model: gpt-4o-mini
+base_url: ${oc.env:OPENAI_BASE_URL,null}
+api_key: ${oc.env:OPENAI_API_KEY,null}

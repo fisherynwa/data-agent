@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data agent</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --text:#1f1f1d; --muted:#6b6a65; --border:#e4e2dc;
+          --accent:#3c5bd8; --pass:#1d7a4f; --warn:#a86400; --fail:#b42d2d; --mono: ui-monospace, Menlo, monospace; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1b1b1a; --card:#242423; --text:#ecebe6; --muted:#a3a29c; --border:#3a3936;
+            --accent:#8ea2ff; --pass:#5cc48f; --warn:#f0b45a; --fail:#f08080; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.55 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  h2 { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:16px; }
+  form { display:grid; grid-template-columns: 1fr 200px auto; gap:12px; align-items:end; }
+  label { display:block; font-size:13px; color:var(--muted); margin-bottom:4px; }
+  input[type=file], select { width:100%; padding:8px; border:1px solid var(--border); border-radius:8px;
+                             background:var(--bg); color:var(--text); font:inherit; }
+  button { padding:9px 18px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .stages { display:flex; gap:8px; flex-wrap:wrap; }
+  .stage { padding:6px 12px; border-radius:999px; border:1px solid var(--border); color:var(--muted); font-size:13px; }
+  .stage.running { border-color:var(--accent); color:var(--accent); }
+  .stage.done { border-color:var(--pass); color:var(--pass); }
+  .badge { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600; text-transform:uppercase; }
+  .pass { color:var(--pass); border:1px solid var(--pass); } .warn, .error { color:var(--warn); border:1px solid var(--warn); }
+  .fail { color:var(--fail); border:1px solid var(--fail); }
+  .verdict-head { display:flex; gap:12px; align-items:center; margin-bottom:8px; }
+  .verdict-head strong { font-size:17px; }
+  ul { margin:8px 0 0; padding-left:20px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { font-weight:600; color:var(--muted); font-size:12px; }
+  .findings { color:var(--muted); font-size:13px; margin:4px 0 0; padding-left:16px; }
+  details summary { cursor:pointer; color:var(--muted); font-size:13px; }
+  #log { font: 12px/1.5 var(--mono); max-height: 320px; overflow:auto; margin-top:10px; white-space:pre-wrap; }
+  #log .call { color:var(--accent); } #log .res { color:var(--muted); }
+  iframe { width:100%; height:720px; border:1px solid var(--border); border-radius:8px; background:#fff; }
+  .note { color:var(--muted); font-size:13px; margin-top:8px; }
+  .hidden { display:none; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap:16px; }
+  .chart { border:1px solid var(--border); border-radius:10px; padding:14px; min-width:0; overflow:hidden; }
+  .chart h3 { font-size:14px; font-weight:600; margin:0 0 6px; }
+  .chart .plot { height:320px; }
+  .chart ul { font-size:13px; color:var(--muted); margin:6px 0 0; padding-left:18px; }
+  h2.section { font-size:14px; color:var(--muted); font-weight:600; margin:18px 0 10px; text-transform:uppercase; letter-spacing:.04em; }
+  a.button { display:inline-block; margin-top:12px; padding:9px 18px; border-radius:8px; background:var(--accent); color:#fff; text-decoration:none; font-size:14px; }
+  .stage.skipped { text-decoration: line-through; }
+  .err { color:var(--fail); font-size:14px; margin-top:8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Data agent</h1>
+  <p class="sub">Upload a dataset. It's checked, reviewed by an agent, then cleaned and profiled.</p>
+
+  <div class="card">
+    <form id="upload">
+      <div><label for="file">Dataset</label><input id="file" type="file" required></div>
+      <div><label for="schema">Expected schema</label><select id="schema"><option value="">None (generic checks)</option></select></div>
+      <button id="go" type="submit">Upload &amp; verify</button>
+    </form>
+    <div id="upload-err" class="err hidden"></div>
+    <div id="agent-off" class="note hidden">No LLM configured: verdicts come from the rules alone.</div>
+  </div>
+
+  <div id="progress" class="card hidden">
+    <h2 id="title"></h2>
+    <div class="stages" id="stages"></div>
+    <details><summary>Agent activity</summary><div id="log"></div></details>
+  </div>
+
+  <div id="verdict" class="card hidden"></div>
+  <div id="checks" class="card hidden"><h2>Checks</h2><table><thead><tr><th>Check</th><th>Status</th><th>Summary</th></tr></thead><tbody></tbody></table></div>
+  <div id="charts" class="card hidden"><h2>Charts</h2><div id="chart-body"></div></div>
+  <div id="report" class="card hidden"><h2>Data profile (skrub)</h2><iframe sandbox="allow-scripts" title="skrub TableReport"></iframe></div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const STAGES = ["load", "checks", "verify", "process", "charts", "report"];
+
+async function init() {
+  const cfg = await (await fetch("/api/config")).json();
+  for (const s of cfg.schemas) $("#schema").append(new Option(s, s));
+  $("#file").accept = cfg.formats.join(",");
+  if (!cfg.agent_enabled) $("#agent-off").classList.remove("hidden");
+  const sid = new URLSearchParams(location.hash.slice(1)).get("s");
+  if (sid) watch(sid);   // the link is the access token: reload or share it
+}
+
+$("#upload").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const errBox = $("#upload-err"); errBox.classList.add("hidden");
+  const fd = new FormData(); fd.append("file", $("#file").files[0]); fd.append("schema_name", $("#schema").value);
+  $("#go").disabled = true;
+  try {
+    const r = await fetch("/api/sessions", { method: "POST", body: fd });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.detail || r.statusText);
+    location.hash = "s=" + body.session_id;
+    watch(body.session_id);
+  } catch (e) { errBox.textContent = "Upload failed: " + e.message; errBox.classList.remove("hidden"); $("#go").disabled = false; }
+});
+
+function watch(sid) {
+  for (const id of ["#verdict", "#checks", "#charts", "#report"]) $(id).classList.add("hidden");
+  $("#progress").classList.remove("hidden");
+  $("#title").textContent = "Working…";
+  $("#log").replaceChildren();
+  $("#stages").replaceChildren(...STAGES.map(s => { const e = el("span", "stage", s); e.id = "st-" + s; return e; }));
+  const es = new EventSource(`/api/sessions/${sid}/events`);
+  es.onmessage = (m) => {
+    const e = JSON.parse(m.data);
+    if (e.type === "stage") $("#st-" + e.stage).className = "stage " + (e.state === "start" ? "running" : "done");
+    else if (e.type === "tool_call") $("#log").append(el("div", "call", `→ ${e.name}(${e.arguments})`));
+    else if (e.type === "tool_result") $("#log").append(el("div", "res", e.output));
+    else if (e.type === "agent_text") $("#log").append(el("div", "", e.text));
+    else if (e.type === "end") { es.close(); render(sid); }
+  };
+  es.onerror = () => { es.close(); render(sid); };
+}
+
+async function render(sid) {
+  const r = await fetch(`/api/sessions/${sid}`);
+  if (!r.ok) { $("#title").textContent = "Session not found or expired."; return; }
+  const s = await r.json();
+  $("#go").disabled = false;
+  $("#title").textContent = `${s.filename}${s.shape ? ` · ${s.shape[0].toLocaleString()} rows × ${s.shape[1]} columns` : ""}`;
+
+  const v = s.verdict, vc = $("#verdict");
+  vc.replaceChildren();
+  if (s.error) vc.append(el("div", "err", s.error));
+  if (v) {
+    const head = el("div", "verdict-head");
+    head.append(el("span", "badge " + v.status, v.status), el("strong", "", v.summary));
+    vc.append(head);
+    if (v.issues.length) { const ul = el("ul"); v.issues.forEach(i => ul.append(el("li", "", i))); vc.append(ul); }
+    const src = v.source === "agent" ? "Reviewed by the verifier agent." : "Verdict from the rules.";
+    vc.append(el("div", "note", [src, v.overrode_rules ? "The agent overrode the rules verdict." : "", v.note || ""].join(" ")));
+  }
+  if (s.has_deck) {
+    const a = el("a", "button", "Download PowerPoint report");
+    a.href = `/api/sessions/${sid}/report.pptx`;
+    vc.append(a);
+  }
+  vc.classList.toggle("hidden", !v && !s.error);
+
+  const tb = $("#checks tbody"); tb.replaceChildren();
+  for (const c of s.checks) {
+    const tr = el("tr"), td = el("td", "", c.summary);
+    if (c.findings.length) {
+      const ul = el("ul", "findings");
+      c.findings.forEach(f => ul.append(el("li", "", f.message)));
+      td.append(ul);
+    }
+    const st = el("td"); st.append(el("span", "badge " + c.status, c.status));
+    tr.append(el("td", "", c.name), st, td); tb.append(tr);
+  }
+  $("#checks").classList.toggle("hidden", !s.checks.length);
+
+  if (s.status === "rejected") { const p = $("#st-process"); if (p) p.className = "stage skipped"; }
+  if (s.has_profile) { $("#report iframe").src = `/api/sessions/${sid}/profile`; $("#report").classList.remove("hidden"); }
+  if (s.n_charts) renderCharts(sid);
+}
+
+let plotlyLoading = null;
+function loadPlotly() {
+  plotlyLoading ??= new Promise((ok, fail) => {
+    const sc = document.createElement("script");
+    sc.src = "/plotly.min.js"; sc.onload = ok; sc.onerror = fail;
+    document.head.append(sc);
+  });
+  return plotlyLoading;
+}
+
+async function renderCharts(sid) {
+  const [charts] = await Promise.all([(await fetch(`/api/sessions/${sid}/charts`)).json(), loadPlotly()]);
+  const body = $("#chart-body"); body.replaceChildren();
+  $("#charts").classList.remove("hidden");   // visible first: Plotly measures its container
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  for (const [section, label] of [["quality", "Data quality"], ["analysis", "Analysis"]]) {
+    const items = charts.filter(c => c.section === section);
+    if (!items.length) continue;
+    body.append(el("h2", "section", label));
+    const grid = el("div", "grid"); body.append(grid);
+    for (const c of items) {
+      const card = el("div", "chart"), plot = el("div", "plot"), ul = el("ul");
+      card.title = c.note;
+      c.facts.forEach(f => ul.append(el("li", "", f)));
+      card.append(el("h3", "", c.title), plot, ul); grid.append(card);
+      const layout = { ...c.figure.layout, autosize: true, height: 320 };
+      if (dark) layout.font = { ...(layout.font || {}), color: "#ecebe6" };
+      Plotly.newPlot(plot, c.figure.data, layout, { displayModeBar: false, responsive: true });
+    }
+  }
+}
+
+init();
+</script>
+</body>
+</html>

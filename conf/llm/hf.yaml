@@ -1,0 +1,7 @@
+# Hugging Face Inference Providers. Small free monthly credit; token needs
+# the "Make calls to Inference Providers" permission.
+# ":cheapest" lets HF pick the provider; or pin one, e.g. ":groq".
+name: hf
+model: openai/gpt-oss-120b:cheapest
+base_url: https://router.huggingface.co/v1
+api_key: ${oc.env:HF_TOKEN,null}

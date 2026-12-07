@@ -1,0 +1,42 @@
+# Expected schema for a sales dataset.
+# dtype: int | float | datetime | category | string
+# Optional per column: required (default true), nullable (default true),
+#   unique, min, max, allowed, check_outliers (default true for numbers),
+#   outlier_scale: linear | log (use log for skewed positive values)
+# `gen` is only used by the synthetic data generator (evals).
+name: sales
+description: Order-level sales transactions
+allow_extra_columns: true
+
+columns:
+  order_id:
+    dtype: int
+    nullable: false
+    unique: true
+    gen: {dist: sequence, start: 100000}
+  date:
+    dtype: datetime
+    nullable: false
+    gen: {dist: dates, start: "2025-01-01", end: "2025-12-31"}
+  region:
+    dtype: category
+    allowed: [north, south, east, west]
+    gen: {dist: choice, values: [north, south, east, west], weights: [0.4, 0.25, 0.2, 0.15]}
+  product:
+    dtype: string
+    gen: {dist: choice, values: [widget, gadget, gizmo, doohickey, sprocket]}
+  quantity:
+    dtype: int
+    min: 1
+    max: 1000
+    gen: {dist: poisson, lam: 5, offset: 1}
+  unit_price:
+    dtype: float
+    min: 0
+    outlier_scale: log
+    gen: {dist: lognormal, mean: 3.0, sigma: 0.4}
+  discount:
+    dtype: float
+    min: 0
+    max: 0.5
+    gen: {dist: uniform, low: 0, high: 0.3}

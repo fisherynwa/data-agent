@@ -1,0 +1,46 @@
+[project]
+name = "data-agent"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Claude", email = "noreply@anthropic.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.1",
+    "hydra-core>=1.3.8",
+    "openai>=3.63.0",
+    "openpyxl>=3.1.5",
+    "pandas>=3.1.2",
+    "plotly>=7.2.0",
+    "pyarrow>=26.0.1",
+    "python-multipart>=0.0.34",
+    "python-pptx>=1.0.2",
+    "skrub>=0.12.0",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[project.scripts]
+data-agent = "data_agent.app:main"
+data-agent-eval = "data_agent.evals:main"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+# F: real errors (undefined names, unused imports); E9: syntax errors; I: import order.
+# Add more rule sets as the codebase grows, e.g. "B" (bugbear), "UP" (pyupgrade).
+select = ["F", "E9", "I"]

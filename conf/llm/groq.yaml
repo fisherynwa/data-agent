@@ -1,0 +1,6 @@
+# Groq: free tier, no credit card; rate-limited per model.
+# Models change; list them with: curl -H "Authorization: Bearer $GROQ_API_KEY" https://api.groq.com/openai/v1/models
+name: groq
+model: llama-3.3-70b-versatile
+base_url: https://api.groq.com/openai/v1
+api_key: ${oc.env:GROQ_API_KEY,null}

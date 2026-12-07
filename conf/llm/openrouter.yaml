@@ -1,0 +1,7 @@
+# OpenRouter free models: limited requests per day.
+# "openrouter/free" picks a random free model per request (not all are good at
+# tool calling). For stable evals, pin one: llm.model=<model-id>:free
+name: openrouter
+model: openrouter/free
+base_url: https://openrouter.ai/api/v1
+api_key: ${oc.env:OPENROUTER_API_KEY,null}

@@ -1,0 +1,85 @@
+# CI: runs on every pull request, and is reused by release.yml before publishing.
+# Order: cheap and fast checks first, so a typo fails in seconds, not minutes.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:      # "Run workflow" button in the Actions tab
+  workflow_call:          # lets release.yml run this exact workflow as its first step
+
+# A new push to the same PR cancels the run that is now outdated.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Least privilege: CI only reads the code.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint, tests, eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true          # caches downloaded packages, keyed on uv.lock
+
+      # --locked fails if uv.lock doesn't match pyproject.toml, so CI tests
+      # exactly the versions that ship, and a forgotten `uv lock` is caught.
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run ruff check src tests
+
+      - name: Tests
+        run: uv run pytest -q
+
+      # The synthetic ground-truth eval as a quality gate: exits non-zero if any
+      # detection F1 or the rules verdict accuracy drops below the threshold.
+      # 0.85 because outlier recall on skewed columns is a known trade-off
+      # (F1 0.87 today); raise it when that improves.
+      - name: Synthetic eval (quality gate)
+        run: uv run data-agent-eval eval.fail_under=0.85
+
+      - name: Keep eval results
+        if: always()                  # also when the gate fails: that's when you need them
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: var/evals/*.json
+          retention-days: 30
+
+  docker:
+    name: Docker build and smoke test
+    needs: test                       # only build the image if the code is good
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true                  # keep the image locally to run it below
+          tags: data-agent:ci
+          cache-from: type=gha        # reuse unchanged layers from earlier runs
+          cache-to: type=gha,mode=max
+
+      # Run the real container and use it like a user would: upload a file,
+      # wait for the pipeline, download the report.
+      - name: Smoke test the container
+        run: |
+          docker run -d --name app -p 8000:8000 data-agent:ci
+          bash .github/smoke_test.sh http://localhost:8000
+
+      - name: Container logs
+        if: failure()
+        run: docker logs app
