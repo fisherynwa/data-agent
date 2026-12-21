@@ -8,9 +8,9 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.165.1",
+    "fastapi>=0.168.0",
     "hydra-core>=1.3.8",
-    "openai>=3.63.0",
+    "openai>=3.68.0",
     "openpyxl>=3.1.5",
     "pandas>=3.1.2",
     "plotly>=7.2.0",
@@ -29,7 +29,7 @@ build-backend = "uv_build"
 dev = [
     "httpx>=0.29.0",
     "pytest>=9.2.0",
-    "ruff>=0.17.6",
+    "ruff>=0.17.7",
 ]
 
 [project.scripts]
